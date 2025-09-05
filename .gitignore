@@ -1,0 +1,30 @@
+# Build results
+bin/
+obj/
+out/
+
+# VS cache
+.vs/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# NuGet
+packages/
+*.nupkg
+
+# Logs & tests
+*.log
+TestResults/
+
+# Config lokal
+*.env
+appsettings.Development.json
+
+# Publish
+publish/
+*.PublishSettings
+*.pubxml
+*.pubxml.user
