@@ -1,0 +1,204 @@
+﻿using MangoFusion_API.Data;
+using MangoFusion_API.Models;
+using MangoFusion_API.Models.Dto;
+using MangoFusion_API.Utility;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using System.Net;
+
+namespace MangoFusion_API.Controllers
+{
+    [Route("api/[controller]")]
+    [ApiController]
+    public class OrderHeaderController : Controller
+    {
+        private readonly ApplicationDbContext _db;
+        private readonly ApiResponse _response;
+        public OrderHeaderController(ApplicationDbContext db)
+        {
+            _db = db;
+            _response = new ApiResponse();
+        }
+        [HttpGet]
+        public ActionResult<ApiResponse> GetOrders(string userId = "")
+        {
+            IEnumerable<OrderHeader> orderHeaderList = _db.OrderHeaders.Include(u => u.OrderDetails)
+                .ThenInclude(u => u.MenuItem).OrderByDescending(u => u.OrderHeaderId);
+
+            if (!string.IsNullOrEmpty(userId))
+            {
+                orderHeaderList = orderHeaderList.Where(u => u.ApplicationUserId == userId);
+            }
+
+            _response.Result = orderHeaderList;
+            _response.StatusCode = System.Net.HttpStatusCode.OK;
+            return Ok(_response);
+        }
+
+        [HttpGet("{orderId:int}")]
+        public ActionResult<ApiResponse> GetOrder(int orderId)
+        {
+
+            if(orderId == 0)
+            {
+                _response.StatusCode = System.Net.HttpStatusCode.BadRequest;
+                _response.IsSuccess = false;
+                _response.ErrorMessages.Add("Invalid order id");
+                return BadRequest(_response);
+            }
+
+            OrderHeader? orderHeader = _db.OrderHeaders.Include(u => u.OrderDetails)
+                .ThenInclude(u => u.MenuItem).FirstOrDefault(u=>u.OrderHeaderId==orderId);
+
+            if(orderHeader == null)
+            {
+                _response.IsSuccess = false;
+                _response.StatusCode = System.Net.HttpStatusCode.NotFound;
+                _response.ErrorMessages.Add("Order not found");
+                return NotFound(_response);
+            }
+
+               
+
+            _response.Result = orderHeader;
+            _response.StatusCode = System.Net.HttpStatusCode.OK;
+            return Ok(_response);
+        }
+
+        [HttpPost]
+        public ActionResult<ApiResponse> CreateOrder([FromBody] OrderHeaderCreateDTO orderHeaderDTO)
+        {
+            try
+            {
+                if(ModelState.IsValid)
+                {
+                    OrderHeader orderHeader = new()
+                    {
+                        PickUpName = orderHeaderDTO.PickUpName,
+                        PhoneNumber = orderHeaderDTO.PhoneNumber,
+                        PickUpEmail = orderHeaderDTO.PickUpEmail,
+                        OrderDate = DateTime.Now,
+                        OrderTotal = orderHeaderDTO.OrderTotal,
+                        Status = SD.status_confirmed,
+                        TotalItems = orderHeaderDTO.TotalItems,
+                        ApplicationUserId = orderHeaderDTO.ApplicationUserId,
+                    };
+
+                    _db.OrderHeaders.Add(orderHeader);
+                    _db.SaveChanges();
+
+                    foreach (var orderDetailDTO in orderHeaderDTO.OrderDetailsDTO)
+                    {
+                        OrderDetail orderDetail = new()
+                        {
+                            OrderHeaderId = orderHeader.OrderHeaderId,
+                            MenuItemId = orderDetailDTO.MenuItemId,
+                            Quantity = orderDetailDTO.Quantity,
+                            ItemName = orderDetailDTO.ItemName,
+                            Price = orderDetailDTO.Price
+                        };
+                        _db.OrderDetails.Add(orderDetail);
+                    }
+                    _db.SaveChanges();
+                    _response.Result = orderHeader;
+                    _response.StatusCode = System.Net.HttpStatusCode.Created;
+                    orderHeader.OrderDetails = [];
+                    return CreatedAtAction(nameof(GetOrder), new { orderId = orderHeader.OrderHeaderId }, _response);
+                }
+                else
+                {
+                    _response.IsSuccess = false;
+                    _response.StatusCode = System.Net.HttpStatusCode.BadRequest;
+                    _response.ErrorMessages = ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).ToList();
+                    return BadRequest(_response);
+                }
+            }
+            catch (Exception ex)
+            {
+                _response.IsSuccess = false;
+                _response.StatusCode = System.Net.HttpStatusCode.InternalServerError;
+                _response.ErrorMessages.Add(ex.Message);
+                return StatusCode((int)HttpStatusCode.InternalServerError, _response);
+            }
+        }
+
+        [HttpPut("{orderId:int}")]
+        public ActionResult<ApiResponse> UpdateOrder(int orderId, [FromBody] OrderHeaderUpdateDTO orderHeaderDTO)
+        {
+            try
+            {
+                if (ModelState.IsValid)
+                {
+                    if(orderId != orderHeaderDTO.OrderHeaderId)
+                    {
+                        _response.IsSuccess = false;
+                        _response.StatusCode = HttpStatusCode.NotFound;
+                        _response.ErrorMessages.Add("Invalid ID");
+                        return BadRequest(_response);
+                    }
+                    OrderHeader? orderHeaderFromDb = _db.OrderHeaders.FirstOrDefault(u => u.OrderHeaderId == orderId);
+
+                    if(orderHeaderFromDb == null)
+                    {
+                        _response.IsSuccess = false;
+                        _response.StatusCode = System.Net.HttpStatusCode.NotFound;
+                        _response.ErrorMessages.Add("Order not found");
+                        return NotFound(_response);
+                    }
+
+                    if(!string.IsNullOrEmpty(orderHeaderDTO.PickUpName))
+                    {
+                        orderHeaderFromDb.PickUpName = orderHeaderDTO.PickUpName;
+                    }
+                    if (!string.IsNullOrEmpty(orderHeaderDTO.PhoneNumber))
+                    {
+                        orderHeaderFromDb.PhoneNumber = orderHeaderDTO.PhoneNumber;
+                    }
+                    if (!string.IsNullOrEmpty(orderHeaderDTO.PickUpEmail))
+                    {
+                        orderHeaderFromDb.PickUpEmail = orderHeaderDTO.PickUpEmail;
+                    }
+
+                    if (!string.IsNullOrEmpty(orderHeaderDTO.Status))
+                    {
+                        if(orderHeaderFromDb.Status.Equals(SD.status_confirmed, StringComparison.InvariantCultureIgnoreCase)
+                            && orderHeaderDTO.Status.Equals(SD.status_readyForPickup, StringComparison.InvariantCultureIgnoreCase))
+                        {
+                            orderHeaderFromDb.Status = SD.status_readyForPickup;
+                        }
+
+                        if(orderHeaderFromDb.Status.Equals(SD.status_readyForPickup, StringComparison.InvariantCultureIgnoreCase)
+                            && orderHeaderDTO.Status.Equals(SD.status_completed, StringComparison.InvariantCultureIgnoreCase))
+                        {
+                            orderHeaderFromDb.Status = SD.status_completed;
+                        }
+                        if (orderHeaderDTO.Status.Equals(SD.status_cancelled, StringComparison.InvariantCultureIgnoreCase))
+                        {
+                            orderHeaderFromDb.Status = SD.status_cancelled;
+                        }
+                    }
+
+                    _db.SaveChanges();
+
+                    
+                    _response.StatusCode = System.Net.HttpStatusCode.NoContent;
+                    return Ok(_response);
+                }
+                else
+                {
+                    _response.IsSuccess = false;
+                    _response.StatusCode = System.Net.HttpStatusCode.BadRequest;
+                    _response.ErrorMessages = ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).ToList();
+                    return BadRequest(_response);
+                }
+            }
+            catch (Exception ex)
+            {
+                _response.IsSuccess = false;
+                _response.StatusCode = System.Net.HttpStatusCode.InternalServerError;
+                _response.ErrorMessages.Add(ex.Message);
+                return StatusCode((int)HttpStatusCode.InternalServerError, _response);
+            }
+        }
+    }
+}

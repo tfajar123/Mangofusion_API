@@ -28,3 +28,6 @@ publish/
 *.PublishSettings
 *.pubxml
 *.pubxml.user
+
+
+wwwroot/images/

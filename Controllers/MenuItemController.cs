@@ -23,8 +23,20 @@ namespace MangoFusion_API.Controllers
         [HttpGet]
         public IActionResult GetMenuItems()
         {
-            _response.Result = _db.MenuItems.ToList();
+            List<MenuItem> menuItems = _db.MenuItems.ToList();
+
+            List<OrderDetail> orderDetailsWithRatings = _db.OrderDetails.Where(u => u.Rating != null).ToList();
+
+            foreach (var menuItem in menuItems)
+            {
+                var ratings = orderDetailsWithRatings.Where(u=>u.MenuItemId == menuItem.Id).Select(u=>u.Rating.Value);
+                double avgRating = ratings.Any() ? ratings.Average() : 0;
+                menuItem.Ratings = avgRating;
+            }
+
+
             _response.StatusCode = System.Net.HttpStatusCode.OK;
+            _response.Result = menuItems;
             return Ok(_response);
         }
 
@@ -38,6 +50,13 @@ namespace MangoFusion_API.Controllers
                 return BadRequest(_response);
             }
             MenuItem? menuItem = _db.MenuItems.FirstOrDefault(u => u.Id == id);
+
+            List<OrderDetail> orderDetailsWithRatings = _db.OrderDetails.Where(u => u.Rating != null && u.MenuItemId == menuItem.Id).ToList();
+
+            var ratings = orderDetailsWithRatings.Select(u => u.Rating.Value);
+            double avgRating = ratings.Any() ? ratings.Average() : 0;
+            menuItem.Ratings = avgRating;
+
             _response.Result = menuItem;
             _response.StatusCode = System.Net.HttpStatusCode.OK;
             return Ok(_response);
@@ -113,10 +132,11 @@ namespace MangoFusion_API.Controllers
             {
                 if (ModelState.IsValid)
                 {
-                    if (menuItemUpdateDTO.File == null || menuItemUpdateDTO.Id != id )
+                    if (menuItemUpdateDTO == null || menuItemUpdateDTO.Id != id )
                     {
                         _response.IsSuccess = false;
                         _response.StatusCode = System.Net.HttpStatusCode.BadRequest;
+                        _response.ErrorMessages.Add("File Not Found");
                         return BadRequest(_response);
                     }
 
@@ -126,6 +146,7 @@ namespace MangoFusion_API.Controllers
                     {
                         _response.IsSuccess = false;
                         _response.StatusCode = System.Net.HttpStatusCode.NotFound;
+                        _response.ErrorMessages.Add("Not Found");
                         return BadRequest(_response);
                     }
 
